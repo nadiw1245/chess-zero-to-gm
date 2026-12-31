@@ -6,7 +6,7 @@
 
 **From Your Very First Move to 2600+ Grandmaster Thinking — Free, Interactive, Open-Source.**
 
-[![CI](https://github.com/nadiw1245/chess-zero-to-gm/actions/workflows/ci.yml/badge.svg)](https://github.com/nadiw1245/chess-zero-to-gm/actions/workflows/ci.yml)
+[![Quality Gate](https://img.shields.io/badge/Quality%20Gate-Lint%20%C2%B7%20Tests%20%C2%B7%2036%20Lessons-285943.svg)](.github/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-285943.svg)](LICENSE)
 [![Lessons Validated](https://img.shields.io/badge/Lessons-36%20Validated%20(0%E2%86%922600%20GM)-b6842d.svg)](scripts/validateCurriculum.ts)
 [![React 19](https://img.shields.io/badge/React-19-1c1917.svg)](package.json)
