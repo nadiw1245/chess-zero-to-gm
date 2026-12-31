@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Box,
   CheckCircle2,
   Compass,
   Play,
@@ -14,23 +15,28 @@ import {
   TIERS,
 } from '../data/curriculum';
 import type { Lesson, TierId } from '../types/chess';
+import { Piece3DViewer } from './Piece3DViewer';
 
 interface CurriculumViewProps {
   completedLessonIds: string[];
+  completedPieceCount: number;
   elo: number;
   rankTitle: string;
   progressPct: number;
   onSelectLesson: (lesson: Lesson) => void;
+  onOpenPieces: () => void;
   onOpenSimulator: () => void;
   onResetProgress: () => void;
 }
 
 export const CurriculumView: React.FC<CurriculumViewProps> = ({
   completedLessonIds,
+  completedPieceCount,
   elo,
   rankTitle,
   progressPct,
   onSelectLesson,
+  onOpenPieces,
   onOpenSimulator,
   onResetProgress,
 }) => {
@@ -73,23 +79,32 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
     <div>
       <section className="hero-editorial">
         <div>
-          <div className="hero-eyebrow">Interactive 7-Tier Chess Curriculum</div>
+          <div className="hero-eyebrow">Interactive 3D Chess Academy · Zero to Grandmaster</div>
           <h1 className="hero-title">
             From Your First Move to Grandmaster Thinking
           </h1>
           <p className="hero-lead">
-            Simulate every essential pattern move-by-move with visual arrows, guided
-            practice drills, a live Board Vision Heatmap, and built-in AI sparring —
-            guiding complete beginners step-by-step to 2600+ mastery.
+            New to chess? Inspect all 6 sculpted 3D chess characters and play them one by one
+            with clear rules — then simulate 36 step-by-step patterns in 2D or 3D with visual
+            arrows, a live Evaluation Bar, Vision Heatmap, and AI sparring.
           </p>
           <div className="hero-actions">
             <button
               type="button"
-              id="hero-start-lesson-btn"
+              id="hero-meet-pieces-btn"
               className="btn-primary"
+              onClick={onOpenPieces}
+            >
+              <Box size={16} />
+              <span>Meet the 6 Pieces in 3D</span>
+            </button>
+            <button
+              type="button"
+              id="hero-start-lesson-btn"
+              className="btn-secondary"
               onClick={() => onSelectLesson(nextLesson)}
             >
-              <Play size={16} fill="currentColor" />
+              <Play size={15} fill="currentColor" />
               <span>
                 {completedLessonIds.length === 0
                   ? 'Start Lesson 1'
@@ -101,47 +116,62 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
             <button
               type="button"
               id="hero-open-sim-btn"
-              className="btn-secondary"
+              className="btn-ghost"
               onClick={onOpenSimulator}
             >
               <Compass size={16} />
-              <span>Open Free Simulator</span>
+              <span>Free Simulator</span>
             </button>
           </div>
         </div>
 
-        <aside className="mastery-summary-card" aria-label="Mastery progress">
-          <div className="mastery-top">
-            <div>
-              <div className="mastery-label">Estimated Mastery</div>
-              <div className="mastery-elo-big">{elo} Elo</div>
+        <aside className="hero-right-stack" aria-label="3D showcase and mastery progress">
+          <div className="hero-3d-card">
+            <Piece3DViewer kind="n" initialFinish="gold" compact label="Knight" />
+            <div className="hero-3d-caption">
+              <span>Interactive 3D Staunton Model</span>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={onOpenPieces}
+              >
+                Explore all 6 ({completedPieceCount}/6) →
+              </button>
             </div>
-            <div className="mastery-rank">{rankTitle}</div>
           </div>
 
-          <div className="progress-track" aria-hidden="true">
-            <div
-              className="progress-fill"
-              style={{ width: `${Math.max(progressPct, 0)}%` }}
-            />
-          </div>
-
-          <div className="mastery-stats">
-            <div>
-              <div className="stat-value">
-                {completedLessonIds.length}/{ALL_LESSONS.length}
+          <div className="mastery-summary-card">
+            <div className="mastery-top">
+              <div>
+                <div className="mastery-label">Estimated Mastery</div>
+                <div className="mastery-elo-big">{elo} Elo</div>
               </div>
-              <div className="stat-caption">Lessons Mastered</div>
+              <div className="mastery-rank">{rankTitle}</div>
             </div>
-            <div>
-              <div className="stat-value">{TIERS.length} Tiers</div>
-              <div className="stat-caption">0 to 2600+ GM</div>
+
+            <div className="progress-track" aria-hidden="true">
+              <div
+                className="progress-fill"
+                style={{ width: `${Math.max(progressPct, 0)}%` }}
+              />
             </div>
-            <div>
-              <div className="stat-value">{progressPct}%</div>
-              <div className="stat-caption">Path Complete</div>
+
+            <div className="mastery-stats">
+              <div>
+                <div className="stat-value">
+                  {completedLessonIds.length}/{ALL_LESSONS.length}
+                </div>
+                <div className="stat-caption">Lessons</div>
+              </div>
+              <div>
+                <div className="stat-value">{completedPieceCount}/6</div>
+                <div className="stat-caption">3D Pieces</div>
+              </div>
+              <div>
+                <div className="stat-value">{progressPct}%</div>
+                <div className="stat-caption">Complete</div>
+              </div>
             </div>
-          </div>
 
           {completedLessonIds.length > 0 && (
             <div className="mastery-reset-row">
@@ -183,6 +213,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
               )}
             </div>
           )}
+          </div>
         </aside>
       </section>
 

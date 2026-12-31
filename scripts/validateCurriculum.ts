@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import { ALL_LESSONS, TIERS } from '../src/data/curriculum';
+import { PIECE_PROFILES } from '../src/data/pieceGuide';
 
 const SQUARE_RE = /^[a-h][1-8]$/;
 let errorCount = 0;
@@ -125,8 +126,63 @@ for (let idx = 0; idx < ALL_LESSONS.length; idx++) {
   }
 }
 
+// 3. Validate all 6 Zero-Knowledge Piece Profiles
+for (const piece of PIECE_PROFILES) {
+  const prefix = `[Piece ${piece.kind}:${piece.name}]`;
+  try {
+    new Chess(piece.sandboxFen);
+  } catch (err) {
+    fail(`${prefix} INVALID sandboxFen: ${piece.sandboxFen} -> ${(err as Error).message}`);
+  }
+  if (!SQUARE_RE.test(piece.sandboxFocusSquare)) {
+    fail(`${prefix} invalid sandboxFocusSquare "${piece.sandboxFocusSquare}"`);
+  }
+
+  let trial: Chess;
+  try {
+    trial = new Chess(piece.trialFen);
+  } catch (err) {
+    fail(`${prefix} INVALID trialFen: ${piece.trialFen} -> ${(err as Error).message}`);
+    continue;
+  }
+
+  for (let t = 0; t < piece.trialTurns.length; t++) {
+    const turn = piece.trialTurns[t];
+    if (turn.hintPiece && !SQUARE_RE.test(turn.hintPiece)) {
+      fail(`${prefix} trial turn ${t} invalid hintPiece "${turn.hintPiece}"`);
+    }
+    if (
+      turn.hintArrow &&
+      (!SQUARE_RE.test(turn.hintArrow.from) || !SQUARE_RE.test(turn.hintArrow.to))
+    ) {
+      fail(`${prefix} trial turn ${t} invalid hintArrow`);
+    }
+    const baseFen = trial.fen();
+    let firstValid: string | null = null;
+    for (const cand of turn.playerMoves) {
+      const clone = new Chess(baseFen);
+      try {
+        clone.move(cand);
+        if (!firstValid) firstValid = cand;
+      } catch (err) {
+        fail(`${prefix} trial turn ${t} ILLEGAL move "${cand}" (FEN: ${baseFen}) -> ${(err as Error).message}`);
+      }
+    }
+    if (firstValid) {
+      trial.move(firstValid);
+      if (turn.opponentReply) {
+        try {
+          trial.move(turn.opponentReply);
+        } catch (err) {
+          fail(`${prefix} trial turn ${t} ILLEGAL opponentReply "${turn.opponentReply}" (FEN: ${trial.fen()}) -> ${(err as Error).message}`);
+        }
+      }
+    }
+  }
+}
+
 console.log(
-  `Validated ${ALL_LESSONS.length} lessons across ${TIERS.length} tiers. Total errors: ${errorCount}`
+  `Validated ${ALL_LESSONS.length} lessons across ${TIERS.length} tiers and ${PIECE_PROFILES.length} 3D piece profiles. Total errors: ${errorCount}`
 );
 if (errorCount > 0) {
   process.exit(1);

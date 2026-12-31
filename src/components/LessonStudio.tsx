@@ -23,6 +23,8 @@ import {
 import { ALL_LESSONS, getLessonsByTier, getTierMeta, TIERS } from '../data/curriculum';
 import type {
   BoardArrow,
+  BoardTheme,
+  BoardViewMode,
   Lesson,
   SquareHighlight,
   StudioMode,
@@ -37,12 +39,16 @@ import {
   playVictory,
 } from '../utils/sound';
 import { ChessBoard } from './ChessBoard';
+import { ChessBoard3D } from './ChessBoard3D';
 import { ChessPiece } from './ChessPieces';
 import { EvalBar } from './EvalBar';
 
 interface LessonStudioProps {
   lesson: Lesson;
   completedLessonIds: string[];
+  boardTheme: BoardTheme;
+  boardViewMode: BoardViewMode;
+  onChangeBoardViewMode: (mode: BoardViewMode) => void;
   onSelectLesson: (lesson: Lesson) => void;
   onMarkComplete: (lessonId: string) => void;
 }
@@ -56,6 +62,9 @@ interface SimFrame {
 export const LessonStudio: React.FC<LessonStudioProps> = ({
   lesson,
   completedLessonIds,
+  boardTheme,
+  boardViewMode,
+  onChangeBoardViewMode,
   onSelectLesson,
   onMarkComplete,
 }) => {
@@ -416,16 +425,30 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
 
         <div className="board-with-eval">
           <EvalBar fen={displayFen} orientation={activeOrientation} />
-          <ChessBoard
-            fen={displayFen}
-            orientation={activeOrientation}
-            interactive={boardInteractive}
-            lastMove={displayLastMove}
-            arrows={displayArrows}
-            highlights={displayHighlights}
-            showHeatmap={showHeatmap}
-            onMove={boardOnMove}
-          />
+          {boardViewMode === '3d' ? (
+            <ChessBoard3D
+              fen={displayFen}
+              boardTheme={boardTheme}
+              orientation={activeOrientation}
+              interactive={boardInteractive}
+              lastMove={displayLastMove}
+              arrows={displayArrows}
+              highlights={displayHighlights}
+              showHeatmap={showHeatmap}
+              onMove={boardOnMove}
+            />
+          ) : (
+            <ChessBoard
+              fen={displayFen}
+              orientation={activeOrientation}
+              interactive={boardInteractive}
+              lastMove={displayLastMove}
+              arrows={displayArrows}
+              highlights={displayHighlights}
+              showHeatmap={showHeatmap}
+              onMove={boardOnMove}
+            />
+          )}
         </div>
 
         {renderMaterialBar(bottomColor)}
@@ -550,6 +573,15 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
           )}
 
           <div className="utility-group">
+            <button
+              type="button"
+              id="studio-3d-toggle-btn"
+              className={`ctrl-btn ${boardViewMode === '3d' ? 'active' : ''}`}
+              onClick={() => onChangeBoardViewMode(boardViewMode === '3d' ? '2d' : '3d')}
+              title="Toggle 2D / 3D Sculpted Board"
+            >
+              <span>{boardViewMode === '3d' ? '3D' : '2D'}</span>
+            </button>
             <button
               type="button"
               id="studio-heatmap-btn"

@@ -9,6 +9,12 @@ export type TierId =
 
 export type BoardTheme = 'walnut' | 'emerald' | 'slate';
 
+export type BoardViewMode = '2d' | '3d';
+
+export type PieceFinish = 'ivory' | 'obsidian' | 'gold' | 'emerald';
+
+export type PieceKind = 'p' | 'r' | 'n' | 'b' | 'q' | 'k';
+
 export type ArrowColor = 'emerald' | 'gold' | 'crimson' | 'sky';
 
 export interface TierMeta {
@@ -68,17 +74,53 @@ export interface Lesson {
   practiceTurns: PracticeTurn[];
 }
 
+export interface PieceRuleItem {
+  title: string;
+  detail: string;
+}
+
+export interface PieceProfile {
+  kind: PieceKind;
+  code: string; // e.g. 'wP', 'wN'
+  name: string;
+  epithet: string;
+  valueLabel: string;
+  points: number | null; // null = infinite (King)
+  startingCount: number;
+  movementSummary: string;
+  story: string;
+  canJump: boolean;
+  colorBound: boolean;
+  stats: {
+    mobility: number; // 0..100
+    attack: number;
+    defense: number;
+    endgame: number;
+  };
+  strengths: string[];
+  weaknesses: string[];
+  rules: PieceRuleItem[];
+  sandboxFen: string;
+  sandboxFocusSquare: string;
+  sandboxTip: string;
+  trialTitle: string;
+  trialFen: string;
+  trialTurns: PracticeTurn[];
+}
+
 export interface UserProgress {
   completedLessonIds: string[];
+  completedPieceKinds: PieceKind[];
   watchedLessonIds: string[];
   streak: number;
   lastActiveDate?: string;
   boardTheme: BoardTheme;
+  boardViewMode: BoardViewMode;
   darkMode: boolean;
   soundEnabled: boolean;
 }
 
-export type AppView = 'curriculum' | 'studio' | 'simulator';
+export type AppView = 'pieces' | 'curriculum' | 'studio' | 'simulator';
 
 export type StudioMode = 'watch' | 'practice' | 'explore';
 

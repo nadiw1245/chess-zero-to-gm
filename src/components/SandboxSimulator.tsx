@@ -10,7 +10,7 @@ import {
   RotateCcw,
   Undo2,
 } from 'lucide-react';
-import type { AiDifficulty, BoardArrow } from '../types/chess';
+import type { AiDifficulty, BoardArrow, BoardTheme, BoardViewMode } from '../types/chess';
 import {
   getBestMoveVerbose,
   getMaterialDiff,
@@ -18,8 +18,15 @@ import {
 } from '../utils/chessEngine';
 import { playCapture, playCheck, playMove, playVictory } from '../utils/sound';
 import { ChessBoard } from './ChessBoard';
+import { ChessBoard3D } from './ChessBoard3D';
 import { ChessPiece } from './ChessPieces';
 import { EvalBar } from './EvalBar';
+
+interface SandboxSimulatorProps {
+  boardTheme: BoardTheme;
+  boardViewMode: BoardViewMode;
+  onChangeBoardViewMode: (mode: BoardViewMode) => void;
+}
 
 interface Preset {
   id: string;
@@ -72,7 +79,11 @@ function formatPgn(moves: string[]): string {
   return parts.join(' ');
 }
 
-export const SandboxSimulator: React.FC = () => {
+export const SandboxSimulator: React.FC<SandboxSimulatorProps> = ({
+  boardTheme,
+  boardViewMode,
+  onChangeBoardViewMode,
+}) => {
   const [fen, setFen] = useState(PRESETS[0].fen);
   const [baseFen, setBaseFen] = useState(PRESETS[0].fen);
   const [history, setHistory] = useState<string[]>([]);
@@ -299,15 +310,28 @@ export const SandboxSimulator: React.FC = () => {
 
         <div className="board-with-eval">
           <EvalBar fen={fen} orientation={orientation} />
-          <ChessBoard
-            fen={fen}
-            orientation={orientation}
-            interactive={!thinking && !game.isGameOver()}
-            lastMove={lastMove}
-            arrows={coachHint ? [coachHint.arrow] : []}
-            showHeatmap={showHeatmap}
-            onMove={handleMove}
-          />
+          {boardViewMode === '3d' ? (
+            <ChessBoard3D
+              fen={fen}
+              boardTheme={boardTheme}
+              orientation={orientation}
+              interactive={!thinking && !game.isGameOver()}
+              lastMove={lastMove}
+              arrows={coachHint ? [coachHint.arrow] : []}
+              showHeatmap={showHeatmap}
+              onMove={handleMove}
+            />
+          ) : (
+            <ChessBoard
+              fen={fen}
+              orientation={orientation}
+              interactive={!thinking && !game.isGameOver()}
+              lastMove={lastMove}
+              arrows={coachHint ? [coachHint.arrow] : []}
+              showHeatmap={showHeatmap}
+              onMove={handleMove}
+            />
+          )}
         </div>
 
         {renderMaterialStrip(orientation)}
@@ -346,6 +370,15 @@ export const SandboxSimulator: React.FC = () => {
             </button>
           </div>
           <div className="utility-group">
+            <button
+              type="button"
+              id="sim-3d-toggle-btn"
+              className={`ctrl-btn ${boardViewMode === '3d' ? 'active' : ''}`}
+              onClick={() => onChangeBoardViewMode(boardViewMode === '3d' ? '2d' : '3d')}
+              title="Toggle 2D / 3D Sculpted Board"
+            >
+              <span>{boardViewMode === '3d' ? '3D' : '2D'}</span>
+            </button>
             <button
               type="button"
               id="sim-heatmap-btn"

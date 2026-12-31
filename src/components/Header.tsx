@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   BookOpen,
+  Box,
   Compass,
   Moon,
   PlaySquare,
@@ -58,11 +59,21 @@ export const Header: React.FC<HeaderProps> = ({
           </span>
           <span>
             <div className="brand-title">Grandmaster Path</div>
-            <div className="brand-sub">0 to 2600+ Chess Academy</div>
+            <div className="brand-sub">0 to 2600+ 3D Chess Academy</div>
           </span>
         </button>
 
         <nav className="header-nav" aria-label="Main navigation">
+          <button
+            type="button"
+            id="nav-pieces"
+            className={`nav-tab ${activeView === 'pieces' ? 'active' : ''}`}
+            onClick={() => onChangeView('pieces')}
+          >
+            <Box size={15} />
+            <span className="nav-label-full">Pieces (3D)</span>
+            <span className="nav-label-short">Pieces</span>
+          </button>
           <button
             type="button"
             id="nav-curriculum"
@@ -70,7 +81,8 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => onChangeView('curriculum')}
           >
             <BookOpen size={15} />
-            <span>Curriculum</span>
+            <span className="nav-label-full">Curriculum</span>
+            <span className="nav-label-short">Lessons</span>
           </button>
           <button
             type="button"
@@ -79,7 +91,8 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => onChangeView('studio')}
           >
             <PlaySquare size={15} />
-            <span>Learning Studio</span>
+            <span className="nav-label-full">Learning Studio</span>
+            <span className="nav-label-short">Studio</span>
           </button>
           <button
             type="button"
@@ -88,7 +101,8 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => onChangeView('simulator')}
           >
             <Compass size={15} />
-            <span>Free Simulator</span>
+            <span className="nav-label-full">Free Simulator</span>
+            <span className="nav-label-short">Play</span>
           </button>
         </nav>
 
@@ -96,7 +110,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="elo-badge" title={`Current rank: ${rankTitle}`}>
             <Trophy size={13} />
             <span className="elo-num">{elo}</span>
-            <span>{rankTitle}</span>
+            <span className="elo-rank-text">{rankTitle}</span>
           </div>
 
           <div className="theme-swatches" role="group" aria-label="Board theme">
