@@ -217,6 +217,18 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
         </aside>
       </section>
 
+      <div className="royal-epigraph-wrap" aria-label="Historic chess quote">
+        <div className="royal-divider" aria-hidden="true">
+          <span className="royal-divider-line" />
+          <span className="royal-divider-glyph">✦ ♛ ✦</span>
+          <span className="royal-divider-line" />
+        </div>
+        <blockquote className="royal-epigraph">
+          “Chess is the gymnasium of the mind.”
+          <cite>— Blaise Pascal, 17th Century</cite>
+        </blockquote>
+      </div>
+
       <div className="curriculum-controls-row">
         <div className="tier-filter-bar" role="tablist" aria-label="Filter by tier">
           <button
@@ -284,6 +296,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
         </div>
       ) : (
         filteredSections.map(({ tier, lessons, totalInTier }) => {
+          const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][tier.order] ?? String(tier.order);
           const doneCount = getLessonsByTier(tier.id).filter((l) =>
             completedSet.has(l.id)
           ).length;
@@ -293,7 +306,9 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
               <div className="tier-header">
                 <div>
                   <div className="tier-eyebrow">
-                    <span className="tier-badge">{tier.badge}</span>
+                    <span className="tier-badge">
+                      Tier {roman} · {tier.badge}
+                    </span>
                     <span className="tier-elo">{tier.eloRange}</span>
                   </div>
                   <h2 className="tier-title">{tier.title}</h2>

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import type { PieceFinish, PieceKind } from '../types/chess';
 import {
@@ -8,6 +9,7 @@ import {
   createPieceMaterial,
   disposeObject3D,
 } from '../utils/piece3DGeometry';
+import { getFeltTexture, getWoodTextures } from '../utils/proceduralTextures';
 import { ChessPiece } from './ChessPieces';
 
 interface Piece3DViewerProps {
@@ -18,10 +20,10 @@ interface Piece3DViewerProps {
 }
 
 const FINISH_OPTIONS: { id: PieceFinish; label: string; swatch: string }[] = [
-  { id: 'ivory', label: 'Ivory', swatch: '#f4ecdd' },
-  { id: 'obsidian', label: 'Obsidian', swatch: '#26211d' },
-  { id: 'gold', label: 'Gold', swatch: '#d1a044' },
-  { id: 'emerald', label: 'Emerald', swatch: '#2b664b' },
+  { id: 'ivory', label: 'Ivory', swatch: '#f3ebdc' },
+  { id: 'obsidian', label: 'Ebony', swatch: '#241e1a' },
+  { id: 'gold', label: 'Royal Gold', swatch: '#d2a243' },
+  { id: 'emerald', label: 'Jade', swatch: '#266146' },
 ];
 
 function checkWebGLSupport(): boolean {
@@ -50,11 +52,10 @@ export const Piece3DViewer: React.FC<Piece3DViewerProps> = ({
   const [autoSpin, setAutoSpin] = useState(true);
   const [webglReady] = useState<boolean>(() => checkWebGLSupport());
 
-  // Mutable camera/turntable state shared with the animation loop
   const orbitRef = useRef({
     yaw: 0.45,
-    pitch: 0.28,
-    distance: compact ? 3.55 : 3.35,
+    pitch: 0.25,
+    distance: compact ? 3.5 : 3.35,
     dragging: false,
     lastX: 0,
     lastY: 0,
@@ -64,10 +65,8 @@ export const Piece3DViewer: React.FC<Piece3DViewerProps> = ({
     autoSpinRef.current = autoSpin;
   }, [autoSpin]);
 
-  // References for swapping piece mesh cleanly without rebuilding WebGL context
   const pieceRootRef = useRef<THREE.Group | null>(null);
 
-  // Setup Three.js scene once
   useEffect(() => {
     if (!webglReady) return;
     const container = containerRef.current;
@@ -77,8 +76,7 @@ export const Piece3DViewer: React.FC<Piece3DViewerProps> = ({
     const height = Math.max(container.clientHeight, compact ? 160 : 280);
 
     const scene = new THREE.Scene();
-
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 50);
+    const camera = new THREE.PerspectiveCamera(33, width / height, 0.1, 50);
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -100,12 +98,17 @@ export const Piece3DViewer: React.FC<Piece3DViewerProps> = ({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Warm tournament-hall three-point lighting
-    const hemiLight = new THREE.HemisphereLight(0xfffaf0, 0x3b3126, 0.95);
-    scene.add(hemiLight);
+    // Photorealistic studio reflections for ivory, lacquered ebony, gilt brass & jade
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envTarget.texture;
+    pmrem.dispose();
 
-    const keyLight = new THREE.DirectionalLight(0xfff3dc, 1.9);
-    keyLight.position.set(3.2, 5.2, 3.8);
+    // Warm candlelight + museum gallery three-point lighting
+    scene.add(new THREE.HemisphereLight(0xfff8eb, 0x3b2c20, 0.85));
+
+    const keyLight = new THREE.DirectionalLight(0xfff0d4, 2.0);
+    keyLight.position.set(3.4, 5.4, 3.8);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.width = 1024;
     keyLight.shadow.mapSize.height = 1024;
@@ -113,57 +116,97 @@ export const Piece3DViewer: React.FC<Piece3DViewerProps> = ({
     keyLight.shadow.camera.far = 14;
     keyLight.shadow.camera.left = -2;
     keyLight.shadow.camera.right = 2;
-    keyLight.shadow.camera.top = 2.5;
+    keyLight.shadow.camera.top = 2.6;
     keyLight.shadow.camera.bottom = -1.5;
+    keyLight.shadow.bias = -0.0004;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xd9e8e0, 0.72);
-    fillLight.position.set(-3.5, 2.2, 2.2);
+    const fillLight = new THREE.DirectionalLight(0xdce6e0, 0.65);
+    fillLight.position.set(-3.8, 2.5, 2.0);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xf3d499, 0.9);
-    rimLight.position.set(-1.8, 3.4, -4.0);
+    const rimLight = new THREE.DirectionalLight(0xf3cf88, 1.05);
+    rimLight.position.set(-1.6, 3.6, -4.2);
     scene.add(rimLight);
 
-    // Sculpted walnut & brass display plinth
+    // Heirloom multi-tiered mahogany & walnut display plinth with brass inlay & woven baize top
     const plinthGroup = new THREE.Group();
-    const walnutMat = new THREE.MeshStandardMaterial({
-      color: 0x3c2b20,
-      roughness: 0.42,
-      metalness: 0.08,
+    const mahoganyTex = getWoodTextures('mahogany');
+    const walnutTex = getWoodTextures('walnut');
+    const feltTex = getFeltTexture();
+
+    const mahoganyMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      roughness: 0.34,
+      metalness: 0.06,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.25,
+      ...(mahoganyTex
+        ? { map: mahoganyTex.map, bumpMap: mahoganyTex.bumpMap, bumpScale: 0.014 }
+        : { color: 0x3f2117 }),
     });
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xb6842d,
-      roughness: 0.3,
-      metalness: 0.72,
+    const walnutMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      roughness: 0.38,
+      metalness: 0.05,
+      clearcoat: 0.4,
+      ...(walnutTex
+        ? { map: walnutTex.map, bumpMap: walnutTex.bumpMap, bumpScale: 0.012 }
+        : { color: 0x5c3c24 }),
+    });
+    const brassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xc99c43,
+      roughness: 0.26,
+      metalness: 0.88,
+      clearcoat: 0.3,
+      envMapIntensity: 1.5,
     });
     const feltMat = new THREE.MeshStandardMaterial({
-      color: 0x244d3a,
-      roughness: 0.9,
+      color: 0xffffff,
+      roughness: 0.94,
       metalness: 0.0,
+      ...(feltTex
+        ? { map: feltTex.map, bumpMap: feltTex.bumpMap, bumpScale: 0.015 }
+        : { color: 0x1d4d3a }),
     });
 
-    const baseDisk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.95, 1.04, 0.16, 48),
+    const lowerBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.06, 1.14, 0.11, 64),
+      mahoganyMat
+    );
+    lowerBase.position.y = -0.155;
+    lowerBase.receiveShadow = true;
+    plinthGroup.add(lowerBase);
+
+    const upperBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.94, 1.0, 0.09, 64),
       walnutMat
     );
-    baseDisk.position.y = -0.09;
-    baseDisk.receiveShadow = true;
-    plinthGroup.add(baseDisk);
+    upperBase.position.y = -0.055;
+    upperBase.receiveShadow = true;
+    plinthGroup.add(upperBase);
 
-    const trimRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.95, 0.018, 12, 48),
+    const outerBrass = new THREE.Mesh(
+      new THREE.TorusGeometry(0.995, 0.016, 14, 64),
       brassMat
     );
-    trimRing.rotation.x = Math.PI / 2;
-    trimRing.position.y = -0.01;
-    plinthGroup.add(trimRing);
+    outerBrass.rotation.x = Math.PI / 2;
+    outerBrass.position.y = -0.1;
+    plinthGroup.add(outerBrass);
+
+    const innerBrass = new THREE.Mesh(
+      new THREE.TorusGeometry(0.915, 0.02, 14, 64),
+      brassMat
+    );
+    innerBrass.rotation.x = Math.PI / 2;
+    innerBrass.position.y = -0.008;
+    plinthGroup.add(innerBrass);
 
     const feltTop = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.88, 0.88, 0.02, 48),
+      new THREE.CylinderGeometry(0.9, 0.9, 0.022, 64),
       feltMat
     );
-    feltTop.position.y = -0.005;
+    feltTop.position.y = -0.006;
     feltTop.receiveShadow = true;
     plinthGroup.add(feltTop);
     scene.add(plinthGroup);
@@ -172,11 +215,11 @@ export const Piece3DViewer: React.FC<Piece3DViewerProps> = ({
     scene.add(pieceRoot);
     pieceRootRef.current = pieceRoot;
 
-    // Initial piece geometry
     const mat = createPieceMaterial(finish);
     const accent = createAccentMaterial(finish);
     const initialPiece = buildStauntonPiece(kind, mat, accent, Math.PI / 2);
-    initialPiece.scale.setScalar(1.0);
+    const scale = kind === 'p' ? 1.15 : kind === 'r' ? 1.06 : kind === 'k' ? 0.92 : 1.0;
+    initialPiece.scale.setScalar(scale);
     pieceRoot.add(initialPiece);
 
     const updateCamera = () => {
@@ -206,7 +249,7 @@ export const Piece3DViewer: React.FC<Piece3DViewerProps> = ({
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
       if (autoSpinRef.current && !orbitRef.current.dragging) {
-        orbitRef.current.yaw += dt * 0.62;
+        orbitRef.current.yaw += dt * 0.56;
       }
       updateCamera();
       renderer.render(scene, camera);
@@ -218,17 +261,17 @@ export const Piece3DViewer: React.FC<Piece3DViewerProps> = ({
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       disposeObject3D(scene);
+      envTarget.dispose();
       renderer.dispose();
       pieceRootRef.current = null;
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
     };
-    // Mount scene once; piece/finish updates run in the lightweight swap effect below.
+    // Mount scene once; piece/finish updates run in the swap effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [webglReady, compact]);
 
-  // Swap sculpted piece mesh cleanly whenever `kind` or `finish` changes
   useEffect(() => {
     const root = pieceRootRef.current;
     if (!root) return;
@@ -240,8 +283,7 @@ export const Piece3DViewer: React.FC<Piece3DViewerProps> = ({
     const mat = createPieceMaterial(finish);
     const accent = createAccentMaterial(finish);
     const model = buildStauntonPiece(kind, mat, accent, Math.PI / 2);
-    // Keep tallest pieces framed comfortably with balanced visual presence
-    const scale = kind === 'p' ? 1.15 : kind === 'r' ? 1.08 : kind === 'k' ? 0.94 : 1.0;
+    const scale = kind === 'p' ? 1.15 : kind === 'r' ? 1.06 : kind === 'k' ? 0.92 : 1.0;
     model.scale.setScalar(scale);
     root.add(model);
   }, [kind, finish]);
@@ -272,8 +314,8 @@ export const Piece3DViewer: React.FC<Piece3DViewerProps> = ({
 
   const handleReset = () => {
     orbitRef.current.yaw = 0.45;
-    orbitRef.current.pitch = 0.28;
-    orbitRef.current.distance = compact ? 3.55 : 3.35;
+    orbitRef.current.pitch = 0.25;
+    orbitRef.current.distance = compact ? 3.5 : 3.35;
     setAutoSpin(true);
   };
 
@@ -343,7 +385,7 @@ export const Piece3DViewer: React.FC<Piece3DViewerProps> = ({
       </div>
 
       {!compact && (
-        <div className="piece-3d-hint">Drag anywhere on the studio stage to rotate 360°</div>
+        <div className="piece-3d-hint">Drag to inspect 1849 Staunton craft 360°</div>
       )}
     </div>
   );

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { Square } from 'chess.js';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Camera, RotateCcw } from 'lucide-react';
 import type {
   ArrowColor,
@@ -22,6 +23,11 @@ import {
   createPieceMaterial,
   disposeObject3D,
 } from '../utils/piece3DGeometry';
+import {
+  type BoardTextureVariant,
+  getFeltTexture,
+  getWoodTextures,
+} from '../utils/proceduralTextures';
 import { ChessBoard } from './ChessBoard';
 import { ChessPiece } from './ChessPieces';
 
@@ -39,54 +45,61 @@ interface ChessBoard3DProps {
 
 type CameraPreset = 'tournament' | 'tactical' | 'showcase';
 
-const BOARD_PALETTES: Record<
+const BOARD_THEME_VARIANTS: Record<
   BoardTheme,
-  { light: number; dark: number; frame: number; trim: number; lastLight: number; lastDark: number }
+  {
+    light: BoardTextureVariant;
+    dark: BoardTextureVariant;
+    frame: BoardTextureVariant;
+    trimHex: number;
+    lastLightTint: number;
+    lastDarkTint: number;
+  }
 > = {
   walnut: {
-    light: 0xf0d9b5,
-    dark: 0x9b6d47,
-    frame: 0x3b281c,
-    trim: 0xb6842d,
-    lastLight: 0xe5d87e,
-    lastDark: 0xb6a644,
+    light: 'maple',
+    dark: 'walnut',
+    frame: 'mahogany',
+    trimHex: 0xc99c43,
+    lastLightTint: 0xe6d476,
+    lastDarkTint: 0xc4ab42,
   },
   emerald: {
-    light: 0xeeeed2,
-    dark: 0x5c8044,
-    frame: 0x26382b,
-    trim: 0xb6842d,
-    lastLight: 0xf0f074,
-    lastDark: 0xaebb32,
+    light: 'creamMaple',
+    dark: 'rosewood',
+    frame: 'emeraldFrame',
+    trimHex: 0xc99c43,
+    lastLightTint: 0xece872,
+    lastDarkTint: 0xb6c443,
   },
   slate: {
-    light: 0xe4e8ed,
-    dark: 0x627285,
-    frame: 0x252c36,
-    trim: 0x8ea0b2,
-    lastLight: 0xc2d59d,
-    lastDark: 0x7b9663,
+    light: 'marbleLight',
+    dark: 'slateDark',
+    frame: 'charcoalFrame',
+    trimHex: 0xa2b0bf,
+    lastLightTint: 0xc5d89e,
+    lastDarkTint: 0x8aa872,
   },
 };
 
 const ARROW_HEX: Record<ArrowColor, number> = {
-  emerald: 0x287856,
-  gold: 0xc7922e,
-  crimson: 0xb83b2e,
-  sky: 0x2c6485,
+  emerald: 0x1d7a55,
+  gold: 0xc9952c,
+  crimson: 0xa92e29,
+  sky: 0x256284,
 };
 
 const HIGHLIGHT_HEX: Record<SquareHighlight['type'], number> = {
-  key: 0x287856,
-  target: 0xc7922e,
-  danger: 0xb83b2e,
-  plan: 0x2c6485,
+  key: 0x247d58,
+  target: 0xc9952c,
+  danger: 0xb4302b,
+  plan: 0x256284,
 };
 
 const PRESET_CAMERA: Record<CameraPreset, { pitch: number; dist: number; yawOffset: number }> = {
-  tournament: { pitch: 0.84, dist: 13.6, yawOffset: 0 },
-  tactical: { pitch: 1.24, dist: 14.0, yawOffset: 0 },
-  showcase: { pitch: 0.52, dist: 13.5, yawOffset: 0.28 },
+  tournament: { pitch: 0.84, dist: 13.7, yawOffset: 0 },
+  tactical: { pitch: 1.24, dist: 14.1, yawOffset: 0 },
+  showcase: { pitch: 0.52, dist: 13.6, yawOffset: 0.28 },
 };
 
 function checkWebGL(): boolean {
@@ -103,25 +116,26 @@ function checkWebGL(): boolean {
 }
 
 function sqToWorld(sq: string): { x: number; z: number } {
-  const file = sq.charCodeAt(0) - 97; // 0..7 (a..h)
-  const rank = parseInt(sq[1], 10) - 1; // 0..7 (1..8)
+  const file = sq.charCodeAt(0) - 97;
+  const rank = parseInt(sq[1], 10) - 1;
   return { x: file - 3.5, z: 3.5 - rank };
 }
 
-function makeLabelTexture(char: string, color: string): THREE.CanvasTexture {
+function makeEngravedLabelTexture(char: string, color: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 64;
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.clearRect(0, 0, 64, 64);
-    ctx.font = 'bold 34px "JetBrains Mono", monospace';
+    ctx.font = '600 32px "Cinzel", Georgia, serif';
     ctx.fillStyle = color;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(char, 32, 34);
   }
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -152,8 +166,8 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
   const tileMeshesRef = useRef<Map<string, THREE.Mesh>>(new Map());
   const piecesGroupRef = useRef<THREE.Group | null>(null);
   const overlaysGroupRef = useRef<THREE.Group | null>(null);
-  const labelsGroupRef = useRef<THREE.Group | null>(null);
   const frameMeshRef = useRef<THREE.Mesh | null>(null);
+  const skirtMeshRef = useRef<THREE.Mesh | null>(null);
   const trimMeshRef = useRef<THREE.Mesh | null>(null);
   const cameraObjRef = useRef<THREE.PerspectiveCamera | null>(null);
   const animStateRef = useRef<{
@@ -174,7 +188,6 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
     lastY: 0,
   });
 
-  // Sync camera target yaw when orientation or preset changes
   useEffect(() => {
     const baseYaw = orientation === 'white' ? 0 : Math.PI;
     orbitRef.current.yaw = baseYaw + PRESET_CAMERA[preset].yawOffset;
@@ -206,7 +219,6 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
     return map;
   }, [selectedSquare, game, interactive]);
 
-  // Keep latest props available for pointer click raycasting
   const stateRef = useRef({
     fen,
     game,
@@ -228,7 +240,7 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
     };
   }, [fen, game, interactive, selectedSquare, legalTargets, onMove, pendingPromotion]);
 
-  // Build persistent WebGL board scene once
+  // Persistent heirloom WebGL scene
   useEffect(() => {
     if (!webglReady) return;
     const container = stageRef.current;
@@ -238,7 +250,7 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
     const height = Math.max(container.clientHeight, 260);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(37, width / height, 0.1, 80);
+    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 80);
     cameraObjRef.current = camera;
 
     let renderer: THREE.WebGLRenderer;
@@ -257,77 +269,145 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.07;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Three-point tournament lighting
-    scene.add(new THREE.HemisphereLight(0xfffaf2, 0x3b3026, 0.92));
+    // Realistic room environment reflections for lacquered wood, gilt brass & Staunton pieces
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envTarget.texture;
+    pmrem.dispose();
 
-    const key = new THREE.DirectionalLight(0xfff4e0, 1.85);
-    key.position.set(5.5, 11, 6.2);
+    // Warm candlelight + museum gallery lighting
+    scene.add(new THREE.HemisphereLight(0xfff9ee, 0x38281c, 0.85));
+
+    const key = new THREE.DirectionalLight(0xfff1d6, 1.9);
+    key.position.set(5.8, 11.5, 6.2);
     key.castShadow = true;
     key.shadow.mapSize.width = 2048;
     key.shadow.mapSize.height = 2048;
     key.shadow.camera.near = 1;
-    key.shadow.camera.far = 30;
-    key.shadow.camera.left = -6.5;
-    key.shadow.camera.right = 6.5;
-    key.shadow.camera.top = 6.5;
-    key.shadow.camera.bottom = -6.5;
-    key.shadow.bias = -0.0005;
+    key.shadow.camera.far = 32;
+    key.shadow.camera.left = -6.8;
+    key.shadow.camera.right = 6.8;
+    key.shadow.camera.top = 6.8;
+    key.shadow.camera.bottom = -6.8;
+    key.shadow.bias = -0.00045;
     scene.add(key);
 
-    const fill = new THREE.DirectionalLight(0xd9e8df, 0.6);
-    fill.position.set(-7, 6, 4);
+    const fill = new THREE.DirectionalLight(0xd9e6df, 0.58);
+    fill.position.set(-7.5, 6.2, 4.2);
     scene.add(fill);
 
-    const rim = new THREE.DirectionalLight(0xf2d194, 0.65);
-    rim.position.set(-3, 7, -8);
+    const rim = new THREE.DirectionalLight(0xf3ce84, 0.85);
+    rim.position.set(-3, 7.2, -8.5);
     scene.add(rim);
 
-    // Wooden tournament board frame + brass trim
-    const frameMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(9.0, 0.44, 9.0),
+    // Grounded royal baize salon tabletop surface underneath the cabinet board
+    const feltTex = getFeltTexture();
+    const tabletop = new THREE.Mesh(
+      new THREE.PlaneGeometry(34, 34),
       new THREE.MeshStandardMaterial({
-        color: BOARD_PALETTES[boardTheme].frame,
-        roughness: 0.48,
-        metalness: 0.08,
+        color: feltTex ? 0x6c655c : 0x1c1713,
+        roughness: 0.96,
+        metalness: 0.0,
+        ...(feltTex
+          ? { map: feltTex.map, bumpMap: feltTex.bumpMap, bumpScale: 0.01 }
+          : {}),
       })
     );
-    frameMesh.position.y = -0.26;
+    tabletop.rotation.x = -Math.PI / 2;
+    tabletop.position.y = -0.62;
+    tabletop.receiveShadow = true;
+    scene.add(tabletop);
+
+    const themeSpec = BOARD_THEME_VARIANTS[boardTheme];
+    const frameTex = getWoodTextures(themeSpec.frame);
+
+    // Layered stepped mahogany heirloom cabinet frame
+    const skirtMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(9.64, 0.24, 9.64),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        roughness: 0.42,
+        metalness: 0.05,
+        clearcoat: 0.45,
+        ...(frameTex
+          ? { map: frameTex.map, bumpMap: frameTex.bumpMap, bumpScale: 0.015 }
+          : { color: 0x3b2418 }),
+      })
+    );
+    skirtMesh.position.y = -0.49;
+    skirtMesh.receiveShadow = true;
+    skirtMesh.castShadow = true;
+    scene.add(skirtMesh);
+    skirtMeshRef.current = skirtMesh;
+
+    const frameMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(9.18, 0.34, 9.18),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        roughness: 0.32,
+        metalness: 0.06,
+        clearcoat: 0.68,
+        clearcoatRoughness: 0.2,
+        ...(frameTex
+          ? { map: frameTex.map, bumpMap: frameTex.bumpMap, bumpScale: 0.014 }
+          : { color: 0x45261a }),
+      })
+    );
+    frameMesh.position.y = -0.21;
     frameMesh.receiveShadow = true;
     frameMesh.castShadow = true;
     scene.add(frameMesh);
     frameMeshRef.current = frameMesh;
 
-    const trimMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(8.14, 0.08, 8.14),
-      new THREE.MeshStandardMaterial({
-        color: BOARD_PALETTES[boardTheme].trim,
-        roughness: 0.34,
-        metalness: 0.6,
-      })
-    );
-    trimMesh.position.y = -0.05;
+    // Inlaid brushed brass border strip surrounding the 64 squares
+    const brassMat = new THREE.MeshPhysicalMaterial({
+      color: themeSpec.trimHex,
+      roughness: 0.26,
+      metalness: 0.88,
+      clearcoat: 0.3,
+      envMapIntensity: 1.5,
+    });
+    const trimMesh = new THREE.Mesh(new THREE.BoxGeometry(8.16, 0.085, 8.16), brassMat);
+    trimMesh.position.y = -0.052;
     trimMesh.receiveShadow = true;
     scene.add(trimMesh);
     trimMeshRef.current = trimMesh;
 
-    // 64 individual clickable square tiles
-    const tileGeom = new THREE.BoxGeometry(1, 0.08, 1);
+    // Subtle brass corner medallion caps
+    const cornerGeom = new THREE.CylinderGeometry(0.14, 0.16, 0.04, 16);
+    for (const [cx, cz] of [
+      [-4.46, -4.46],
+      [4.46, -4.46],
+      [-4.46, 4.46],
+      [4.46, 4.46],
+    ]) {
+      const cap = new THREE.Mesh(cornerGeom, brassMat);
+      cap.position.set(cx, -0.03, cz);
+      cap.receiveShadow = true;
+      scene.add(cap);
+    }
+
+    // 64 individually textured clickable square tiles
+    const tileGeom = new THREE.BoxGeometry(1, 0.082, 1);
     const tileMap = new Map<string, THREE.Mesh>();
     for (let r = 0; r < 8; r++) {
       for (let f = 0; f < 8; f++) {
         const sq = `${FILES[f]}${RANKS[r]}`;
-        const mat = new THREE.MeshStandardMaterial({
-          color: (f + r) % 2 === 0 ? 0xf0d9b5 : 0x9b6d47,
-          roughness: 0.46,
-          metalness: 0.04,
+        const mat = new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          roughness: 0.34,
+          metalness: 0.03,
+          clearcoat: 0.52,
+          clearcoatRoughness: 0.24,
+          envMapIntensity: 1.15,
         });
         const tile = new THREE.Mesh(tileGeom, mat);
         const pos = sqToWorld(sq);
-        tile.position.set(pos.x, -0.04, pos.z);
+        tile.position.set(pos.x, -0.041, pos.z);
         tile.receiveShadow = true;
         tile.userData = { square: sq };
         scene.add(tile);
@@ -336,43 +416,38 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
     }
     tileMeshesRef.current = tileMap;
 
-    // Coordinate border labels group
+    // Gilded Cinzel serif coordinate engravings around the mahogany rim
     const labelsGroup = new THREE.Group();
     scene.add(labelsGroup);
-    labelsGroupRef.current = labelsGroup;
 
-    const addLabels = () => {
-      const planeGeom = new THREE.PlaneGeometry(0.42, 0.42);
-      const col = '#d9ccb8';
-      FILES.forEach((f, idx) => {
-        const tex = makeLabelTexture(f.toUpperCase(), col);
-        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.86 });
-        const south = new THREE.Mesh(planeGeom, mat);
-        south.rotation.x = -Math.PI / 2;
-        south.position.set(idx - 3.5, -0.032, 4.24);
-        labelsGroup.add(south);
-        const north = new THREE.Mesh(planeGeom, mat);
-        north.rotation.x = -Math.PI / 2;
-        north.rotation.z = Math.PI;
-        north.position.set(idx - 3.5, -0.032, -4.24);
-        labelsGroup.add(north);
-      });
-      for (let i = 0; i < 8; i++) {
-        const rankStr = String(i + 1);
-        const tex = makeLabelTexture(rankStr, col);
-        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.86 });
-        const west = new THREE.Mesh(planeGeom, mat);
-        west.rotation.x = -Math.PI / 2;
-        west.position.set(-4.24, -0.032, 3.5 - i);
-        labelsGroup.add(west);
-        const east = new THREE.Mesh(planeGeom, mat);
-        east.rotation.x = -Math.PI / 2;
-        east.rotation.z = Math.PI;
-        east.position.set(4.24, -0.032, 3.5 - i);
-        labelsGroup.add(east);
-      }
-    };
-    addLabels();
+    const planeGeom = new THREE.PlaneGeometry(0.42, 0.42);
+    const labelColor = '#dec185';
+    FILES.forEach((f, idx) => {
+      const tex = makeEngravedLabelTexture(f.toUpperCase(), labelColor);
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.92 });
+      const south = new THREE.Mesh(planeGeom, mat);
+      south.rotation.x = -Math.PI / 2;
+      south.position.set(idx - 3.5, -0.036, 4.32);
+      labelsGroup.add(south);
+      const north = new THREE.Mesh(planeGeom, mat);
+      north.rotation.x = -Math.PI / 2;
+      north.rotation.z = Math.PI;
+      north.position.set(idx - 3.5, -0.036, -4.32);
+      labelsGroup.add(north);
+    });
+    for (let i = 0; i < 8; i++) {
+      const tex = makeEngravedLabelTexture(String(i + 1), labelColor);
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.92 });
+      const west = new THREE.Mesh(planeGeom, mat);
+      west.rotation.x = -Math.PI / 2;
+      west.position.set(-4.32, -0.036, 3.5 - i);
+      labelsGroup.add(west);
+      const east = new THREE.Mesh(planeGeom, mat);
+      east.rotation.x = -Math.PI / 2;
+      east.rotation.z = Math.PI;
+      east.position.set(4.32, -0.036, 3.5 - i);
+      labelsGroup.add(east);
+    }
 
     const overlaysGroup = new THREE.Group();
     scene.add(overlaysGroup);
@@ -399,19 +474,14 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
         Math.sin(pitch) * dist,
         Math.cos(yaw) * Math.cos(pitch) * dist
       );
-      camera.lookAt(0, 0.15, 0);
+      camera.lookAt(0, 0.14, 0);
 
-      // Smooth piece move animation with parabolic arc for Knights
       const anim = animStateRef.current;
       if (anim) {
         const t = Math.min(1, (now - anim.startTime) / anim.duration);
         const eased = 1 - Math.pow(1 - t, 3);
         anim.mesh.position.lerpVectors(anim.from, anim.to, eased);
-        if (anim.isKnight) {
-          anim.mesh.position.y += Math.sin(t * Math.PI) * 1.1;
-        } else {
-          anim.mesh.position.y += Math.sin(t * Math.PI) * 0.22;
-        }
+        anim.mesh.position.y += Math.sin(t * Math.PI) * (anim.isKnight ? 1.15 : 0.24);
         if (t >= 1) {
           anim.mesh.position.copy(anim.to);
           animStateRef.current = null;
@@ -427,32 +497,40 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       disposeObject3D(scene);
+      envTarget.dispose();
       renderer.dispose();
       piecesGroupRef.current = null;
       overlaysGroupRef.current = null;
-      labelsGroupRef.current = null;
       cameraObjRef.current = null;
       animStateRef.current = null;
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
     };
-    // Mount WebGL scene once per component lifecycle.
+    // Mount WebGL scene once per lifecycle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [webglReady]);
 
-  // Update board theme colors, lastMove tint, heatmap tint, and check glow
+  // Apply PBR wood/marble textures + dynamic highlight tints to tiles & cabinet frame
   useEffect(() => {
-    const palette = BOARD_PALETTES[boardTheme];
-    if (frameMeshRef.current) {
-      (frameMeshRef.current.material as THREE.MeshStandardMaterial).color.setHex(
-        palette.frame
-      );
+    const spec = BOARD_THEME_VARIANTS[boardTheme];
+    const lightTex = getWoodTextures(spec.light);
+    const darkTex = getWoodTextures(spec.dark);
+    const frameTex = getWoodTextures(spec.frame);
+
+    for (const ref of [frameMeshRef, skirtMeshRef]) {
+      if (ref.current) {
+        const fm = ref.current.material as THREE.MeshPhysicalMaterial;
+        if (frameTex) {
+          fm.map = frameTex.map;
+          fm.bumpMap = frameTex.bumpMap;
+          fm.color.setHex(0xffffff);
+          fm.needsUpdate = true;
+        }
+      }
     }
     if (trimMeshRef.current) {
-      (trimMeshRef.current.material as THREE.MeshStandardMaterial).color.setHex(
-        palette.trim
-      );
+      (trimMeshRef.current.material as THREE.MeshPhysicalMaterial).color.setHex(spec.trimHex);
     }
 
     const highlightMap = new Map(highlights.map((h) => [h.square, h]));
@@ -461,46 +539,54 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
       const f = sq.charCodeAt(0) - 97;
       const r = 8 - parseInt(sq[1], 10);
       const isLight = (f + r) % 2 === 0;
-      const mat = mesh.material as THREE.MeshStandardMaterial;
+      const mat = mesh.material as THREE.MeshPhysicalMaterial;
+      const texPair = isLight ? lightTex : darkTex;
 
-      let color = isLight ? palette.light : palette.dark;
+      if (texPair && mat.map !== texPair.map) {
+        mat.map = texPair.map;
+        mat.bumpMap = texPair.bumpMap;
+        mat.bumpScale = 0.008;
+        mat.needsUpdate = true;
+      }
+
+      // White tint preserves natural wood/stone grain; highlights blend smoothly over grain
+      let tint = new THREE.Color(0xffffff);
       if (lastMove && (lastMove.from === sq || lastMove.to === sq)) {
-        color = isLight ? palette.lastLight : palette.lastDark;
+        tint.lerp(
+          new THREE.Color(isLight ? spec.lastLightTint : spec.lastDarkTint),
+          0.55
+        );
       }
 
       const hl = highlightMap.get(sq);
       if (hl) {
-        color = new THREE.Color(color).lerp(new THREE.Color(HIGHLIGHT_HEX[hl.type]), 0.45).getHex();
+        tint.lerp(new THREE.Color(HIGHLIGHT_HEX[hl.type]), 0.45);
       }
 
       if (showHeatmap && squareControl) {
         const ctrl = squareControl[sq];
         const diff = ctrl.whiteAttackers - ctrl.blackAttackers;
         if (diff > 0) {
-          color = new THREE.Color(color)
-            .lerp(new THREE.Color(0x288056), Math.min(0.58, 0.2 + diff * 0.12))
-            .getHex();
+          tint.lerp(new THREE.Color(0x288056), Math.min(0.62, 0.24 + diff * 0.12));
         } else if (diff < 0) {
-          color = new THREE.Color(color)
-            .lerp(new THREE.Color(0xb83b2e), Math.min(0.58, 0.2 + Math.abs(diff) * 0.12))
-            .getHex();
+          tint.lerp(new THREE.Color(0xb83b2e), Math.min(0.62, 0.24 + Math.abs(diff) * 0.12));
         } else if (ctrl.whiteAttackers > 0 && ctrl.blackAttackers > 0) {
-          color = new THREE.Color(color).lerp(new THREE.Color(0xc7922e), 0.42).getHex();
+          tint.lerp(new THREE.Color(0xc9952c), 0.45);
         }
       }
 
       if (selectedSquare === sq) {
-        color = new THREE.Color(color).lerp(new THREE.Color(0x287856), 0.56).getHex();
+        tint.lerp(new THREE.Color(0x257c58), 0.56);
       }
       if (checkSquare === sq) {
-        color = new THREE.Color(color).lerp(new THREE.Color(0xdc3024), 0.72).getHex();
+        tint = tint.lerp(new THREE.Color(0xd62d22), 0.72);
       }
 
-      mat.color.setHex(color);
+      mat.color.copy(tint);
     });
   }, [boardTheme, lastMove, highlights, showHeatmap, squareControl, selectedSquare, checkSquare]);
 
-  // Rebuild 3D piece meshes for current FEN + trigger smooth glide on lastMove
+  // Rebuild sculpted 1849 Staunton 3D pieces for current FEN
   useEffect(() => {
     const group = piecesGroupRef.current;
     if (!group) return;
@@ -523,7 +609,6 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
         if (!piece) continue;
         const sq = `${FILES[f]}${RANKS[r]}`;
         const isWhite = piece.color === 'w';
-        // Face horses toward opposing army
         const facingAngle = isWhite ? Math.PI / 2 : -Math.PI / 2;
         const model = buildStauntonPiece(
           piece.type as PieceKind,
@@ -565,7 +650,7 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
     blackAccent.dispose();
   }, [game, lastMove, selectedSquare]);
 
-  // Build 3D legal move pads, highlight rings, and hovering coaching arrows
+  // Build 3D legal move pads, highlights, and brass-styled coaching arrows
   useEffect(() => {
     const group = overlaysGroupRef.current;
     if (!group) return;
@@ -575,7 +660,6 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
       disposeObject3D(child);
     }
 
-    // Legal destination pads & capture rings
     legalTargets.forEach((isCapture, sq) => {
       const pos = sqToWorld(sq);
       if (isCapture) {
@@ -585,7 +669,7 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
             color: 0xb83b2e,
             side: THREE.DoubleSide,
             transparent: true,
-            opacity: 0.85,
+            opacity: 0.88,
           })
         );
         ring.rotation.x = -Math.PI / 2;
@@ -594,11 +678,11 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
         group.add(ring);
       } else {
         const dot = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.15, 0.15, 0.03, 24),
+          new THREE.CylinderGeometry(0.15, 0.15, 0.032, 24),
           new THREE.MeshBasicMaterial({
-            color: 0x287856,
+            color: 0x1d7a55,
             transparent: true,
-            opacity: 0.85,
+            opacity: 0.88,
           })
         );
         dot.position.set(pos.x, 0.02, pos.z);
@@ -607,7 +691,6 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
       }
     });
 
-    // Pattern highlight borders
     for (const h of highlights) {
       const pos = sqToWorld(h.square);
       const border = new THREE.Mesh(
@@ -616,7 +699,7 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
           color: HIGHLIGHT_HEX[h.type],
           side: THREE.DoubleSide,
           transparent: true,
-          opacity: 0.86,
+          opacity: 0.88,
         })
       );
       border.rotation.x = -Math.PI / 2;
@@ -625,36 +708,40 @@ export const ChessBoard3D: React.FC<ChessBoard3DProps> = (props) => {
       group.add(border);
     }
 
-    // 3D Coaching arrows hovering slightly above board
     for (const a of arrows) {
       const start = sqToWorld(a.from);
       const end = sqToWorld(a.to);
-      const sVec = new THREE.Vector3(start.x, 0.24, start.z);
-      const eVec = new THREE.Vector3(end.x, 0.24, end.z);
+      const sVec = new THREE.Vector3(start.x, 0.25, start.z);
+      const eVec = new THREE.Vector3(end.x, 0.25, end.z);
       const dir = new THREE.Vector3().subVectors(eVec, sVec);
       const len = dir.length();
       if (len < 0.2) continue;
       dir.normalize();
 
       const colorHex = ARROW_HEX[a.color];
-      const mat = new THREE.MeshStandardMaterial({
+      const mat = new THREE.MeshPhysicalMaterial({
         color: colorHex,
         emissive: colorHex,
-        emissiveIntensity: 0.25,
-        roughness: 0.35,
+        emissiveIntensity: 0.22,
+        roughness: 0.28,
+        metalness: 0.25,
+        clearcoat: 0.5,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.92,
       });
 
       const shaftLen = Math.max(0.2, len - 0.48);
-      const shaftGeom = new THREE.CylinderGeometry(0.065, 0.065, shaftLen, 16);
+      const shaftGeom = new THREE.CylinderGeometry(0.062, 0.062, shaftLen, 16);
       const shaft = new THREE.Mesh(shaftGeom, mat);
-      const mid = new THREE.Vector3().addVectors(sVec, dir.clone().multiplyScalar(0.18 + shaftLen / 2));
+      const mid = new THREE.Vector3().addVectors(
+        sVec,
+        dir.clone().multiplyScalar(0.18 + shaftLen / 2)
+      );
       shaft.position.copy(mid);
       shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       group.add(shaft);
 
-      const headGeom = new THREE.ConeGeometry(0.175, 0.36, 18);
+      const headGeom = new THREE.ConeGeometry(0.17, 0.36, 18);
       const head = new THREE.Mesh(headGeom, mat);
       head.position.copy(eVec.clone().sub(dir.clone().multiplyScalar(0.18)));
       head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);

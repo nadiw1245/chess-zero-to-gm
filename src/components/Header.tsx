@@ -59,7 +59,7 @@ export const Header: React.FC<HeaderProps> = ({
           </span>
           <span>
             <div className="brand-title">Grandmaster Path</div>
-            <div className="brand-sub">0 to 2600+ 3D Chess Academy</div>
+            <div className="brand-sub">Royal Chess Salon · 0 to 2600+ GM</div>
           </span>
         </button>
 

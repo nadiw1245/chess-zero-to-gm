@@ -84,6 +84,7 @@ export interface PieceProfile {
   code: string; // e.g. 'wP', 'wN'
   name: string;
   epithet: string;
+  historicOrigin?: string;
   valueLabel: string;
   points: number | null; // null = infinite (King)
   startingCount: number;

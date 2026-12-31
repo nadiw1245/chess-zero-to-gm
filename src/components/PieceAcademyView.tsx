@@ -387,6 +387,11 @@ export const PieceAcademyView: React.FC<PieceAcademyViewProps> = ({
                   <h2 className="panel-title">
                     {profile.name} — <span className="epithet-muted">{profile.epithet}</span>
                   </h2>
+                  {profile.historicOrigin && (
+                    <div className="piece-origin-tag">
+                      <span aria-hidden="true">♛</span> {profile.historicOrigin}
+                    </div>
+                  )}
                 </div>
 
                 <div className="panel-body">
