@@ -1,12 +1,37 @@
 {
   "name": "chess-zero-to-gm",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Interactive 0-to-Grandmaster chess academy with step-by-step pattern simulator, guided drills, Board Vision Heatmap, EvalBar, and AI sparring.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nadiw1245/chess-zero-to-gm.git"
+  },
+  "homepage": "https://github.com/nadiw1245/chess-zero-to-gm#readme",
+  "bugs": {
+    "url": "https://github.com/nadiw1245/chess-zero-to-gm/issues"
+  },
+  "keywords": [
+    "chess",
+    "chess-learning",
+    "chess-engine",
+    "chess-tactics",
+    "grandmaster",
+    "react",
+    "typescript",
+    "vite",
+    "vercel"
+  ],
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "typecheck": "tsc -b",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "validate:curriculum": "tsx scripts/validateCurriculum.ts",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "check": "npm run lint && npm run typecheck && npm run validate:curriculum && npm run test && npm run build",
     "preview": "vite preview"
   },
   "dependencies": {

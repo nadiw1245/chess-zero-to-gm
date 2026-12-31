@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
   Compass,
   Play,
+  RotateCcw,
+  Search,
+  X,
 } from 'lucide-react';
 import {
   ALL_LESSONS,
@@ -19,6 +22,7 @@ interface CurriculumViewProps {
   progressPct: number;
   onSelectLesson: (lesson: Lesson) => void;
   onOpenSimulator: () => void;
+  onResetProgress: () => void;
 }
 
 export const CurriculumView: React.FC<CurriculumViewProps> = ({
@@ -28,14 +32,42 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
   progressPct,
   onSelectLesson,
   onOpenSimulator,
+  onResetProgress,
 }) => {
   const [filterTier, setFilterTier] = useState<'all' | TierId>('all');
+  const [query, setQuery] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
 
-  const completedSet = new Set(completedLessonIds);
+  const completedSet = useMemo(
+    () => new Set(completedLessonIds),
+    [completedLessonIds]
+  );
   const nextLesson =
     ALL_LESSONS.find((l) => !completedSet.has(l.id)) ?? ALL_LESSONS[0];
-  const visibleTiers =
-    filterTier === 'all' ? TIERS : TIERS.filter((t) => t.id === filterTier);
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const filteredSections = useMemo(() => {
+    const baseTiers =
+      filterTier === 'all' ? TIERS : TIERS.filter((t) => t.id === filterTier);
+    return baseTiers
+      .map((tier) => {
+        const allTierLessons = getLessonsByTier(tier.id);
+        const lessons = normalizedQuery
+          ? allTierLessons.filter((l) => {
+              const haystack = `${l.title} ${l.summary} ${l.category} ${l.keyPrinciple} ${l.elo} ${tier.badge} ${tier.title}`.toLowerCase();
+              return haystack.includes(normalizedQuery);
+            })
+          : allTierLessons;
+        return { tier, lessons, totalInTier: allTierLessons.length };
+      })
+      .filter((s) => s.lessons.length > 0);
+  }, [filterTier, normalizedQuery]);
+
+  const totalMatches = filteredSections.reduce(
+    (sum, s) => sum + s.lessons.length,
+    0
+  );
 
   return (
     <div>
@@ -110,93 +142,181 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
               <div className="stat-caption">Path Complete</div>
             </div>
           </div>
+
+          {completedLessonIds.length > 0 && (
+            <div className="mastery-reset-row">
+              {!confirmReset ? (
+                <button
+                  type="button"
+                  id="reset-progress-btn"
+                  className="btn-ghost btn-sm"
+                  onClick={() => setConfirmReset(true)}
+                >
+                  <RotateCcw size={13} />
+                  <span>Reset Progress</span>
+                </button>
+              ) : (
+                <div className="confirm-reset-bar">
+                  <span>Clear all {completedLessonIds.length} mastered lessons?</span>
+                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => setConfirmReset(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      id="confirm-reset-progress-btn"
+                      className="btn-primary btn-sm"
+                      style={{ background: 'var(--crimson)' }}
+                      onClick={() => {
+                        onResetProgress();
+                        setConfirmReset(false);
+                      }}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </aside>
       </section>
 
-      <div className="tier-filter-bar" role="tablist" aria-label="Filter by tier">
-        <button
-          type="button"
-          id="filter-all"
-          className={`filter-chip ${filterTier === 'all' ? 'active' : ''}`}
-          onClick={() => setFilterTier('all')}
-        >
-          All 36 Lessons
-        </button>
-        {TIERS.map((tier) => (
+      <div className="curriculum-controls-row">
+        <div className="tier-filter-bar" role="tablist" aria-label="Filter by tier">
           <button
-            key={tier.id}
             type="button"
-            id={`filter-${tier.id}`}
-            className={`filter-chip ${filterTier === tier.id ? 'active' : ''}`}
-            onClick={() => setFilterTier(tier.id)}
+            id="filter-all"
+            className={`filter-chip ${filterTier === 'all' ? 'active' : ''}`}
+            onClick={() => setFilterTier('all')}
           >
-            {tier.badge}
+            All 36 Lessons
           </button>
-        ))}
+          {TIERS.map((tier) => (
+            <button
+              key={tier.id}
+              type="button"
+              id={`filter-${tier.id}`}
+              className={`filter-chip ${filterTier === tier.id ? 'active' : ''}`}
+              onClick={() => setFilterTier(tier.id)}
+            >
+              {tier.badge}
+            </button>
+          ))}
+        </div>
+
+        <div className="curriculum-search-wrap">
+          <Search size={15} className="search-icon" aria-hidden="true" />
+          <input
+            type="search"
+            id="curriculum-search"
+            className="curriculum-search-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search patterns (Lucena, fork, mate)..."
+            aria-label="Search chess lessons"
+          />
+          {query && (
+            <button
+              type="button"
+              id="clear-search-btn"
+              className="search-clear-btn"
+              onClick={() => setQuery('')}
+              aria-label="Clear search"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
       </div>
 
-      {visibleTiers.map((tier) => {
-        const tierLessons = getLessonsByTier(tier.id);
-        const doneCount = tierLessons.filter((l) => completedSet.has(l.id)).length;
+      {totalMatches === 0 ? (
+        <div className="empty-search-state">
+          <p>
+            No lessons match <strong>"{query}"</strong>. Try searching for{' '}
+            <em>fork</em>, <em>Greek Gift</em>, <em>Sicilian</em>, or <em>Lucena</em>.
+          </p>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => {
+              setQuery('');
+              setFilterTier('all');
+            }}
+          >
+            Show All 36 Lessons
+          </button>
+        </div>
+      ) : (
+        filteredSections.map(({ tier, lessons, totalInTier }) => {
+          const doneCount = getLessonsByTier(tier.id).filter((l) =>
+            completedSet.has(l.id)
+          ).length;
 
-        return (
-          <section key={tier.id} className="tier-section" id={`section-${tier.id}`}>
-            <div className="tier-header">
-              <div>
-                <div className="tier-eyebrow">
-                  <span className="tier-badge">{tier.badge}</span>
-                  <span className="tier-elo">{tier.eloRange}</span>
+          return (
+            <section key={tier.id} className="tier-section" id={`section-${tier.id}`}>
+              <div className="tier-header">
+                <div>
+                  <div className="tier-eyebrow">
+                    <span className="tier-badge">{tier.badge}</span>
+                    <span className="tier-elo">{tier.eloRange}</span>
+                  </div>
+                  <h2 className="tier-title">{tier.title}</h2>
+                  <p className="tier-desc">{tier.description}</p>
                 </div>
-                <h2 className="tier-title">{tier.title}</h2>
-                <p className="tier-desc">{tier.description}</p>
+                <div className="tier-completion">
+                  {doneCount}/{totalInTier} completed
+                </div>
               </div>
-              <div className="tier-completion">
-                {doneCount}/{tierLessons.length} completed
-              </div>
-            </div>
 
-            <div className="lesson-grid">
-              {tierLessons.map((lesson) => {
-                const isDone = completedSet.has(lesson.id);
-                return (
-                  <button
-                    key={lesson.id}
-                    type="button"
-                    id={`lesson-card-${lesson.id}`}
-                    className={`lesson-card ${isDone ? 'completed' : ''}`}
-                    onClick={() => onSelectLesson(lesson)}
-                  >
-                    <div className="lesson-card-top">
-                      <span className="lesson-num">
-                        Lesson {String(lesson.number).padStart(2, '0')} · {lesson.elo} Elo
-                      </span>
-                      {isDone ? (
-                        <span className="lesson-status-done">
-                          <CheckCircle2 size={14} /> Mastered
+              <div className="lesson-grid">
+                {lessons.map((lesson) => {
+                  const isDone = completedSet.has(lesson.id);
+                  return (
+                    <button
+                      key={lesson.id}
+                      type="button"
+                      id={`lesson-card-${lesson.id}`}
+                      className={`lesson-card ${isDone ? 'completed' : ''}`}
+                      onClick={() => onSelectLesson(lesson)}
+                    >
+                      <div className="lesson-card-top">
+                        <span className="lesson-num">
+                          Lesson {String(lesson.number).padStart(2, '0')} · {lesson.elo}{' '}
+                          Elo
                         </span>
-                      ) : (
-                        <span className="lesson-cat">{lesson.category}</span>
-                      )}
-                    </div>
-                    <h3 className="lesson-card-title">{lesson.title}</h3>
-                    <p className="lesson-card-summary">{lesson.summary}</p>
-                    <div className="lesson-card-footer">
-                      <span>
-                        {lesson.simulationSteps.filter((s) => s.move).length} moves ·{' '}
-                        {lesson.practiceTurns.length} drill
-                        {lesson.practiceTurns.length > 1 ? 's' : ''}
-                      </span>
-                      <span className="lesson-card-cta">
-                        {isDone ? 'Replay' : 'Simulate'} <ArrowRight size={13} />
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })}
+                        {isDone ? (
+                          <span className="lesson-status-done">
+                            <CheckCircle2 size={14} /> Mastered
+                          </span>
+                        ) : (
+                          <span className="lesson-cat">{lesson.category}</span>
+                        )}
+                      </div>
+                      <h3 className="lesson-card-title">{lesson.title}</h3>
+                      <p className="lesson-card-summary">{lesson.summary}</p>
+                      <div className="lesson-card-footer">
+                        <span>
+                          {lesson.simulationSteps.filter((s) => s.move).length} moves ·{' '}
+                          {lesson.practiceTurns.length} drill
+                          {lesson.practiceTurns.length > 1 ? 's' : ''}
+                        </span>
+                        <span className="lesson-card-cta">
+                          {isDone ? 'Replay' : 'Simulate'} <ArrowRight size={13} />
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })
+      )}
     </div>
   );
 };

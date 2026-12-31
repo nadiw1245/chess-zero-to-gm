@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Compass,
+  Copy,
   Eye,
   FlipVertical2,
   Lightbulb,
@@ -36,6 +38,7 @@ import {
 } from '../utils/sound';
 import { ChessBoard } from './ChessBoard';
 import { ChessPiece } from './ChessPieces';
+import { EvalBar } from './EvalBar';
 
 interface LessonStudioProps {
   lesson: Lesson;
@@ -63,6 +66,7 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
   const [flipped, setFlipped] = useState(false);
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [copiedFen, setCopiedFen] = useState(false);
 
   // Practice state
   const [practiceFen, setPracticeFen] = useState(lesson.practiceFen);
@@ -111,24 +115,6 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
     return frames;
   }, [lesson]);
 
-  // Reset states when lesson changes
-  useEffect(() => {
-    setMode('watch');
-    setStepIdx(0);
-    setIsPlaying(false);
-    setFlipped(false);
-    setPracticeFen(lesson.practiceFen);
-    setPracticeLastMove(null);
-    setPracticeTurnIdx(0);
-    setPracticeDone(false);
-    setHintLevel(0);
-    setPracticeFeedback(null);
-    setWaitingReply(false);
-    setExploreFen(lesson.initialFen);
-    setExploreHistory([]);
-    setExploreLastMove(null);
-  }, [lesson]);
-
   const playStepAudio = useCallback((san?: string) => {
     if (!san) return;
     if (san.includes('#')) playVictory();
@@ -148,19 +134,22 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
     [simFrames, stepIdx, playStepAudio]
   );
 
-  // Auto-play timer for Watch & Simulate
+  const effectivePlaying =
+    isPlaying && mode === 'watch' && stepIdx < simFrames.length - 1;
+
+  // Auto-play timer for Watch & Simulate (no synchronous setState inside effect)
   useEffect(() => {
-    if (!isPlaying || mode !== 'watch') return;
-    if (stepIdx >= simFrames.length - 1) {
-      setIsPlaying(false);
-      return;
-    }
+    if (!effectivePlaying) return;
     const ms = Math.round(1800 / speed);
     const timer = window.setTimeout(() => {
-      goToStep(stepIdx + 1, true);
+      const nextStep = stepIdx + 1;
+      goToStep(nextStep, true);
+      if (nextStep >= simFrames.length - 1) {
+        setIsPlaying(false);
+      }
     }, ms);
     return () => window.clearTimeout(timer);
-  }, [isPlaying, mode, stepIdx, simFrames.length, speed, goToStep]);
+  }, [effectivePlaying, stepIdx, simFrames.length, speed, goToStep]);
 
   // Keyboard shortcuts: Left/Right to step, F to flip
   useEffect(() => {
@@ -236,7 +225,6 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
       return false;
     }
 
-    // Correct move!
     const nextFen = g.fen();
     setPracticeFen(nextFen);
     setPracticeLastMove({ from: played.from, to: played.to });
@@ -331,7 +319,6 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
         ? 'white'
         : 'black';
 
-  // Compute displayed board props per mode
   const currentStep = lesson.simulationSteps[stepIdx];
   const currentFrame = simFrames[stepIdx] ?? { fen: lesson.initialFen, lastMove: null };
 
@@ -363,6 +350,12 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
     boardOnMove = handleExploreMove;
   }
 
+  const handleCopyFen = () => {
+    navigator.clipboard?.writeText(displayFen).catch(() => {});
+    setCopiedFen(true);
+    window.setTimeout(() => setCopiedFen(false), 1600);
+  };
+
   const displayChess = useMemo(() => {
     try {
       return new Chess(displayFen);
@@ -386,7 +379,8 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
         : material.balance < 0
           ? `+${Math.abs(material.balance)}`
           : '';
-    const isTurn = (side === 'white' && displayChess.turn() === 'w') ||
+    const isTurn =
+      (side === 'white' && displayChess.turn() === 'w') ||
       (side === 'black' && displayChess.turn() === 'b');
 
     return (
@@ -394,7 +388,9 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
         <div className="player-tag">
           <span className={`turn-dot ${isTurn ? 'active' : ''}`} />
           <span>{side === 'white' ? 'White' : 'Black'}</span>
-          {isTurn && <span style={{ fontSize: '0.72rem', color: 'var(--emerald)' }}>to move</span>}
+          {isTurn && (
+            <span style={{ fontSize: '0.72rem', color: 'var(--emerald)' }}>to move</span>
+          )}
         </div>
         <div className="captured-pieces">
           {captured.map((code, i) => (
@@ -414,20 +410,23 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
 
   return (
     <div className="studio-layout">
-      {/* Left: Chessboard + Controls */}
+      {/* Left: EvalBar + Chessboard + Controls */}
       <div className="board-column">
         {renderMaterialBar(topColor)}
 
-        <ChessBoard
-          fen={displayFen}
-          orientation={activeOrientation}
-          interactive={boardInteractive}
-          lastMove={displayLastMove}
-          arrows={displayArrows}
-          highlights={displayHighlights}
-          showHeatmap={showHeatmap}
-          onMove={boardOnMove}
-        />
+        <div className="board-with-eval">
+          <EvalBar fen={displayFen} orientation={activeOrientation} />
+          <ChessBoard
+            fen={displayFen}
+            orientation={activeOrientation}
+            interactive={boardInteractive}
+            lastMove={displayLastMove}
+            arrows={displayArrows}
+            highlights={displayHighlights}
+            showHeatmap={showHeatmap}
+            onMove={boardOnMove}
+          />
+        </div>
 
         {renderMaterialBar(bottomColor)}
 
@@ -474,10 +473,20 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
                     setIsPlaying((p) => !p);
                   }
                 }}
-                title={isPlaying ? 'Pause simulation' : 'Play simulation'}
+                title={effectivePlaying ? 'Pause simulation' : 'Play simulation'}
               >
-                {isPlaying ? <Pause size={15} /> : <Play size={15} fill="currentColor" />}
-                <span>{isPlaying ? 'Pause' : stepIdx >= simFrames.length - 1 ? 'Replay' : 'Simulate'}</span>
+                {effectivePlaying ? (
+                  <Pause size={15} />
+                ) : (
+                  <Play size={15} fill="currentColor" />
+                )}
+                <span>
+                  {effectivePlaying
+                    ? 'Pause'
+                    : stepIdx >= simFrames.length - 1
+                      ? 'Replay'
+                      : 'Simulate'}
+                </span>
               </button>
               <button
                 type="button"
@@ -553,6 +562,16 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
             </button>
             <button
               type="button"
+              id="studio-copy-fen-btn"
+              className="ctrl-btn"
+              onClick={handleCopyFen}
+              title="Copy current FEN position"
+            >
+              {copiedFen ? <Check size={14} /> : <Copy size={14} />}
+              <span>{copiedFen ? 'Copied' : 'FEN'}</span>
+            </button>
+            <button
+              type="button"
               id="studio-flip-btn"
               className="ctrl-btn"
               onClick={() => setFlipped((v) => !v)}
@@ -567,18 +586,29 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
         {showHeatmap && (
           <div className="heatmap-legend">
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: 'rgba(40, 128, 86, 0.5)' }} />
+              <span
+                className="legend-swatch"
+                style={{ background: 'rgba(40, 128, 86, 0.5)' }}
+              />
               White controls
             </span>
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: 'rgba(182, 132, 45, 0.45)' }} />
+              <span
+                className="legend-swatch"
+                style={{ background: 'rgba(182, 132, 45, 0.45)' }}
+              />
               Contested square
             </span>
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: 'rgba(184, 59, 46, 0.5)' }} />
+              <span
+                className="legend-swatch"
+                style={{ background: 'rgba(184, 59, 46, 0.5)' }}
+              />
               Black controls
             </span>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>W/B attackers</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>
+              W/B attackers
+            </span>
           </div>
         )}
       </div>
@@ -590,7 +620,9 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
             <div className="lesson-breadcrumb">
               <span>{tierMeta.badge}</span>
               <span>·</span>
-              <span>Lesson {String(lesson.number).padStart(2, '0')} / {ALL_LESSONS.length}</span>
+              <span>
+                Lesson {String(lesson.number).padStart(2, '0')} / {ALL_LESSONS.length}
+              </span>
               <span>·</span>
               <span>{lesson.elo} Elo</span>
             </div>
@@ -731,11 +763,20 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
               {practiceFeedback && (
                 <div className={`practice-feedback ${practiceFeedback.type}`}>
                   {practiceFeedback.type === 'success' ? (
-                    <CheckCircle2 size={18} style={{ flexShrink: 0, color: 'var(--emerald)', marginTop: 2 }} />
+                    <CheckCircle2
+                      size={18}
+                      style={{ flexShrink: 0, color: 'var(--emerald)', marginTop: 2 }}
+                    />
                   ) : practiceFeedback.type === 'error' ? (
-                    <AlertCircle size={18} style={{ flexShrink: 0, color: 'var(--crimson)', marginTop: 2 }} />
+                    <AlertCircle
+                      size={18}
+                      style={{ flexShrink: 0, color: 'var(--crimson)', marginTop: 2 }}
+                    />
                   ) : (
-                    <Lightbulb size={18} style={{ flexShrink: 0, color: 'var(--sky)', marginTop: 2 }} />
+                    <Lightbulb
+                      size={18}
+                      style={{ flexShrink: 0, color: 'var(--sky)', marginTop: 2 }}
+                    />
                   )}
                   <span>{practiceFeedback.text}</span>
                 </div>
@@ -779,7 +820,9 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
                   className="btn-primary"
                   onClick={() => onSelectLesson(nextLesson)}
                 >
-                  <span>Next: Lesson {nextLesson.number} — {nextLesson.title}</span>
+                  <span>
+                    Next: Lesson {nextLesson.number} — {nextLesson.title}
+                  </span>
                   <ChevronRight size={16} />
                 </button>
               )}
@@ -900,7 +943,10 @@ export const LessonStudio: React.FC<LessonStudioProps> = ({
                         {String(l.number).padStart(2, '0')}. {l.title}
                       </span>
                       {completedSet.has(l.id) && (
-                        <CheckCircle2 size={14} style={{ color: 'var(--emerald)', flexShrink: 0 }} />
+                        <CheckCircle2
+                          size={14}
+                          style={{ color: 'var(--emerald)', flexShrink: 0 }}
+                        />
                       )}
                     </button>
                   ))}

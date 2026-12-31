@@ -196,10 +196,68 @@ function minimax(
   }
 }
 
-export function getBestMove(
+export interface BestMoveResult {
+  from: string;
+  to: string;
+  san: string;
+  promotion?: string;
+}
+
+export interface PositionEval {
+  scoreCp: number;
+  mateIn?: number;
+  label: string;
+  whitePct: number;
+}
+
+export function evaluatePosition(fen: string): PositionEval {
+  const game = safeLoadChess(fen);
+  if (game.isCheckmate()) {
+    const whiteWins = game.turn() === 'b';
+    return {
+      scoreCp: whiteWins ? 10000 : -10000,
+      mateIn: 0,
+      label: whiteWins ? '1-0' : '0-1',
+      whitePct: whiteWins ? 100 : 0,
+    };
+  }
+  if (game.isDraw()) {
+    return { scoreCp: 0, label: '0.0', whitePct: 50 };
+  }
+
+  // Check if side to move has a forced mate in 1
+  const moves = game.moves({ verbose: true });
+  for (const m of moves) {
+    game.move(m);
+    const isMate = game.isCheckmate();
+    game.undo();
+    if (isMate) {
+      const whiteMates = game.turn() === 'w';
+      return {
+        scoreCp: whiteMates ? 9999 : -9999,
+        mateIn: 1,
+        label: whiteMates ? '+M1' : '-M1',
+        whitePct: whiteMates ? 98 : 2,
+      };
+    }
+  }
+
+  const rawCp = evaluateBoard(game);
+  const pawns = rawCp / 100;
+  const clamped = Math.max(-10, Math.min(10, pawns));
+  // Smooth logistic mapping to 6%..94%
+  const whitePct = Math.round(50 + 44 * Math.tanh(clamped / 3.5));
+  const absStr = Math.abs(pawns).toFixed(1);
+  const label =
+    Math.abs(pawns) < 0.05 ? '0.0' : pawns > 0 ? `+${absStr}` : `-${absStr}`;
+
+  return { scoreCp: rawCp, label, whitePct };
+}
+
+export function getBestMoveVerbose(
   fen: string,
   difficulty: Exclude<AiDifficulty, 'human'>
-): string | null {
+): BestMoveResult | null {
   let game: Chess;
   try {
     game = new Chess(fen);
@@ -214,26 +272,37 @@ export function getBestMove(
   const maximizing = game.turn() === 'w';
   const depth = difficulty === 'beginner' ? 1 : difficulty === 'club' ? 2 : 3;
 
-  // For beginner, evaluate depth 1 and pick from top 4 moves with light randomness
-  const scored: { san: string; score: number }[] = [];
+  const scored: { move: Move; score: number }[] = [];
 
   for (const move of moves) {
     game.move(move);
     let score = minimax(game, depth - 1, -Infinity, Infinity, !maximizing);
     game.undo();
-    // Tie-breaker noise so games feel natural
     const jitter =
       difficulty === 'beginner'
         ? (Math.random() - 0.5) * 140
         : difficulty === 'club'
           ? (Math.random() - 0.5) * 28
-          : (Math.random() - 0.5) * 6;
+          : (Math.random() - 0.5) * 4;
     score += jitter;
-    scored.push({ san: move.san, score });
+    scored.push({ move, score });
   }
 
   scored.sort((a, b) => (maximizing ? b.score - a.score : a.score - b.score));
-  return scored[0]?.san ?? moves[0].san;
+  const best = scored[0]?.move ?? moves[0];
+  return {
+    from: best.from,
+    to: best.to,
+    san: best.san,
+    promotion: best.promotion,
+  };
+}
+
+export function getBestMove(
+  fen: string,
+  difficulty: Exclude<AiDifficulty, 'human'>
+): string | null {
+  return getBestMoveVerbose(fen, difficulty)?.san ?? null;
 }
 
 export const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;

@@ -1,17 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
+  Check,
+  Copy,
   Cpu,
   Eye,
   FlipVertical2,
+  Lightbulb,
   RotateCcw,
   Undo2,
 } from 'lucide-react';
-import type { AiDifficulty } from '../types/chess';
-import { getBestMove, getMaterialDiff, safeLoadChess } from '../utils/chessEngine';
+import type { AiDifficulty, BoardArrow } from '../types/chess';
+import {
+  getBestMoveVerbose,
+  getMaterialDiff,
+  safeLoadChess,
+} from '../utils/chessEngine';
 import { playCapture, playCheck, playMove, playVictory } from '../utils/sound';
 import { ChessBoard } from './ChessBoard';
 import { ChessPiece } from './ChessPieces';
+import { EvalBar } from './EvalBar';
 
 interface Preset {
   id: string;
@@ -53,6 +61,17 @@ const PRESETS: Preset[] = [
   },
 ];
 
+function formatPgn(moves: string[]): string {
+  const parts: string[] = [];
+  for (let i = 0; i < moves.length; i += 2) {
+    const num = Math.floor(i / 2) + 1;
+    parts.push(
+      moves[i + 1] ? `${num}. ${moves[i]} ${moves[i + 1]}` : `${num}. ${moves[i]}`
+    );
+  }
+  return parts.join(' ');
+}
+
 export const SandboxSimulator: React.FC = () => {
   const [fen, setFen] = useState(PRESETS[0].fen);
   const [baseFen, setBaseFen] = useState(PRESETS[0].fen);
@@ -62,13 +81,22 @@ export const SandboxSimulator: React.FC = () => {
   const [playerSide, setPlayerSide] = useState<'white' | 'black'>('white');
   const [flipped, setFlipped] = useState(false);
   const [showHeatmap, setShowHeatmap] = useState(false);
-  const [thinking, setThinking] = useState(false);
   const [fenInput, setFenInput] = useState(PRESETS[0].fen);
   const [fenError, setFenError] = useState('');
+  const [coachHint, setCoachHint] = useState<{
+    san: string;
+    arrow: BoardArrow;
+  } | null>(null);
+  const [copiedType, setCopiedType] = useState<'fen' | 'pgn' | null>(null);
   const aiTimerRef = useRef<number | null>(null);
 
   const game = useMemo(() => safeLoadChess(fen), [fen]);
   const material = useMemo(() => getMaterialDiff(fen), [fen]);
+
+  // Derived synchronously — zero setState-in-effect warnings!
+  const aiColor = playerSide === 'white' ? 'b' : 'w';
+  const thinking =
+    opponent !== 'human' && !game.isGameOver() && game.turn() === aiColor;
 
   const playSfx = (san: string) => {
     if (san.includes('#')) playVictory();
@@ -79,45 +107,35 @@ export const SandboxSimulator: React.FC = () => {
 
   // Trigger AI response when it's AI's turn
   useEffect(() => {
-    if (aiTimerRef.current) {
-      window.clearTimeout(aiTimerRef.current);
-      aiTimerRef.current = null;
-    }
-    if (opponent === 'human' || game.isGameOver()) {
-      setThinking(false);
-      return;
-    }
+    if (opponent === 'human' || !thinking) return;
 
-    const aiColor = playerSide === 'white' ? 'b' : 'w';
-    if (game.turn() !== aiColor) {
-      setThinking(false);
-      return;
-    }
-
-    setThinking(true);
     aiTimerRef.current = window.setTimeout(() => {
-      const san = getBestMove(fen, opponent);
-      if (san) {
+      const best = getBestMoveVerbose(fen, opponent);
+      if (best) {
         const g = safeLoadChess(fen);
         try {
-          const mv = g.move(san);
+          const mv = g.move(best.san);
           if (mv) {
             setFen(g.fen());
+            setFenInput(g.fen());
             setLastMove({ from: mv.from, to: mv.to });
             setHistory((h) => [...h, mv.san]);
+            setCoachHint(null);
             playSfx(mv.san);
           }
         } catch {
           // Safe guard
         }
       }
-      setThinking(false);
     }, 320);
 
     return () => {
-      if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
+      if (aiTimerRef.current) {
+        window.clearTimeout(aiTimerRef.current);
+        aiTimerRef.current = null;
+      }
     };
-  }, [fen, opponent, playerSide, game]);
+  }, [fen, opponent, thinking]);
 
   const handleMove = (move: {
     from: string;
@@ -139,9 +157,12 @@ export const SandboxSimulator: React.FC = () => {
     }
     if (!mv) return false;
 
-    setFen(g.fen());
+    const nextFen = g.fen();
+    setFen(nextFen);
+    setFenInput(nextFen);
     setLastMove({ from: mv.from, to: mv.to });
     setHistory((h) => [...h, mv.san]);
+    setCoachHint(null);
     playSfx(mv.san);
     return true;
   };
@@ -154,11 +175,13 @@ export const SandboxSimulator: React.FC = () => {
       return;
     }
     setFenError('');
-    setFen(nextFen.trim());
-    setBaseFen(nextFen.trim());
-    setFenInput(nextFen.trim());
+    const clean = nextFen.trim();
+    setFen(clean);
+    setBaseFen(clean);
+    setFenInput(clean);
     setHistory([]);
     setLastMove(null);
+    setCoachHint(null);
   };
 
   const handleUndo = () => {
@@ -175,15 +198,39 @@ export const SandboxSimulator: React.FC = () => {
         break;
       }
     }
+    const nextFen = g.fen();
     setHistory(nextHist);
-    setFen(g.fen());
+    setFen(nextFen);
+    setFenInput(nextFen);
     setLastMove(last);
+    setCoachHint(null);
   };
 
   const handleReset = () => {
     setFen(baseFen);
+    setFenInput(baseFen);
     setHistory([]);
     setLastMove(null);
+    setCoachHint(null);
+  };
+
+  const handleCoachHint = () => {
+    if (thinking || game.isGameOver()) return;
+    const best = getBestMoveVerbose(fen, 'master');
+    if (best) {
+      setCoachHint({
+        san: best.san,
+        arrow: { from: best.from, to: best.to, color: 'gold' },
+      });
+    }
+  };
+
+  const handleCopy = (kind: 'fen' | 'pgn') => {
+    const text = kind === 'fen' ? fen : formatPgn(history);
+    if (!text) return;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedType(kind);
+    window.setTimeout(() => setCopiedType(null), 1600);
   };
 
   const orientation =
@@ -250,14 +297,18 @@ export const SandboxSimulator: React.FC = () => {
       <div className="board-column">
         {renderMaterialStrip(orientation === 'white' ? 'black' : 'white')}
 
-        <ChessBoard
-          fen={fen}
-          orientation={orientation}
-          interactive={!thinking && !game.isGameOver()}
-          lastMove={lastMove}
-          showHeatmap={showHeatmap}
-          onMove={handleMove}
-        />
+        <div className="board-with-eval">
+          <EvalBar fen={fen} orientation={orientation} />
+          <ChessBoard
+            fen={fen}
+            orientation={orientation}
+            interactive={!thinking && !game.isGameOver()}
+            lastMove={lastMove}
+            arrows={coachHint ? [coachHint.arrow] : []}
+            showHeatmap={showHeatmap}
+            onMove={handleMove}
+          />
+        </div>
 
         {renderMaterialStrip(orientation)}
 
@@ -282,6 +333,17 @@ export const SandboxSimulator: React.FC = () => {
               <RotateCcw size={14} />
               <span>Reset</span>
             </button>
+            <button
+              type="button"
+              id="sim-coach-hint-btn"
+              className={`ctrl-btn ${coachHint ? 'active' : ''}`}
+              onClick={handleCoachHint}
+              disabled={thinking || game.isGameOver()}
+              title="Highlight the engine's recommended move"
+            >
+              <Lightbulb size={14} />
+              <span>Best Move</span>
+            </button>
           </div>
           <div className="utility-group">
             <button
@@ -305,21 +367,42 @@ export const SandboxSimulator: React.FC = () => {
           </div>
         </div>
 
+        {coachHint && (
+          <div className="coach-hint-box" id="sim-coach-hint-box">
+            <Lightbulb size={15} style={{ color: 'var(--gold)', flexShrink: 0 }} />
+            <span>
+              Coach suggests <strong>{coachHint.san}</strong> ({coachHint.arrow.from} →{' '}
+              {coachHint.arrow.to}) — shown with the gold arrow.
+            </span>
+          </div>
+        )}
+
         {showHeatmap && (
           <div className="heatmap-legend">
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: 'rgba(40, 128, 86, 0.5)' }} />
+              <span
+                className="legend-swatch"
+                style={{ background: 'rgba(40, 128, 86, 0.5)' }}
+              />
               White controls
             </span>
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: 'rgba(182, 132, 45, 0.45)' }} />
+              <span
+                className="legend-swatch"
+                style={{ background: 'rgba(182, 132, 45, 0.45)' }}
+              />
               Contested
             </span>
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: 'rgba(184, 59, 46, 0.5)' }} />
+              <span
+                className="legend-swatch"
+                style={{ background: 'rgba(184, 59, 46, 0.5)' }}
+              />
               Black controls
             </span>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>W/B attackers</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>
+              W/B attackers
+            </span>
           </div>
         )}
       </div>
@@ -332,7 +415,7 @@ export const SandboxSimulator: React.FC = () => {
           </div>
           <h1 className="panel-title">Chess Simulator</h1>
           <p className="panel-subtitle">
-            Spar against the built-in Coach AI, load classic grandmaster positions, or inspect live square control with the Vision Heatmap.
+            Spar against the built-in Coach AI, request Best Move arrows, load classic positions, or inspect live square control.
           </p>
         </div>
 
@@ -360,7 +443,10 @@ export const SandboxSimulator: React.FC = () => {
                   type="button"
                   id={`ai-opt-${opt.id}`}
                   className={`seg-btn ${opponent === opt.id ? 'active' : ''}`}
-                  onClick={() => setOpponent(opt.id)}
+                  onClick={() => {
+                    setOpponent(opt.id);
+                    setCoachHint(null);
+                  }}
                 >
                   {opt.label}
                 </button>
@@ -379,6 +465,7 @@ export const SandboxSimulator: React.FC = () => {
                   onClick={() => {
                     setPlayerSide('white');
                     setFlipped(false);
+                    setCoachHint(null);
                   }}
                 >
                   White Pieces
@@ -390,6 +477,7 @@ export const SandboxSimulator: React.FC = () => {
                   onClick={() => {
                     setPlayerSide('black');
                     setFlipped(false);
+                    setCoachHint(null);
                   }}
                 >
                   Black Pieces
@@ -417,7 +505,7 @@ export const SandboxSimulator: React.FC = () => {
           </div>
 
           <div className="control-field">
-            <span className="control-label">Load Custom FEN</span>
+            <span className="control-label">FEN Position & Export</span>
             <div className="fen-row">
               <input
                 type="text"
@@ -436,8 +524,31 @@ export const SandboxSimulator: React.FC = () => {
                 Load
               </button>
             </div>
+            <div className="copy-row">
+              <button
+                type="button"
+                id="sim-copy-fen-btn"
+                className="btn-ghost btn-sm"
+                onClick={() => handleCopy('fen')}
+              >
+                {copiedType === 'fen' ? <Check size={13} /> : <Copy size={13} />}
+                <span>{copiedType === 'fen' ? 'Copied FEN' : 'Copy FEN'}</span>
+              </button>
+              <button
+                type="button"
+                id="sim-copy-pgn-btn"
+                className="btn-ghost btn-sm"
+                disabled={history.length === 0}
+                onClick={() => handleCopy('pgn')}
+              >
+                {copiedType === 'pgn' ? <Check size={13} /> : <Copy size={13} />}
+                <span>{copiedType === 'pgn' ? 'Copied PGN' : 'Copy PGN'}</span>
+              </button>
+            </div>
             {fenError && (
-              <span style={{ fontSize: '0.78rem', color: 'var(--crimson)' }}>{fenError}</span>
+              <span style={{ fontSize: '0.78rem', color: 'var(--crimson)' }}>
+                {fenError}
+              </span>
             )}
           </div>
 

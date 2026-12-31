@@ -46,10 +46,62 @@ function loadProgress(): UserProgress {
   }
 }
 
+function parseRouteHash(): { view: AppView; lesson: Lesson } {
+  if (typeof window === 'undefined') {
+    return { view: 'curriculum', lesson: ALL_LESSONS[0] };
+  }
+  const hash = window.location.hash.replace(/^#/, '');
+  if (hash === 'simulator') {
+    return { view: 'simulator', lesson: ALL_LESSONS[0] };
+  }
+  if (hash.startsWith('lesson=')) {
+    const id = decodeURIComponent(hash.slice('lesson='.length));
+    const found = ALL_LESSONS.find((l) => l.id === id);
+    if (found) return { view: 'studio', lesson: found };
+  }
+  return { view: 'curriculum', lesson: ALL_LESSONS[0] };
+}
+
 export const App: React.FC = () => {
+  const initialRoute = useMemo(() => parseRouteHash(), []);
   const [progress, setProgress] = useState<UserProgress>(loadProgress);
-  const [activeView, setActiveView] = useState<AppView>('curriculum');
-  const [activeLesson, setActiveLesson] = useState<Lesson>(ALL_LESSONS[0]);
+  const [activeView, setActiveView] = useState<AppView>(initialRoute.view);
+  const [activeLesson, setActiveLesson] = useState<Lesson>(initialRoute.lesson);
+
+  // Sync URL hash back/forward navigation
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = parseRouteHash();
+      setActiveView(next.view);
+      if (next.view === 'studio') {
+        setActiveLesson(next.lesson);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Update URL hash & document title cleanly
+  useEffect(() => {
+    const desiredHash =
+      activeView === 'studio'
+        ? `#lesson=${encodeURIComponent(activeLesson.id)}`
+        : activeView === 'simulator'
+          ? '#simulator'
+          : '#curriculum';
+
+    if (window.location.hash !== desiredHash) {
+      window.history.replaceState(null, '', desiredHash);
+    }
+
+    if (activeView === 'studio') {
+      document.title = `Lesson ${activeLesson.number}: ${activeLesson.title} — Grandmaster Path`;
+    } else if (activeView === 'simulator') {
+      document.title = 'Free Chess Simulator & Coach AI — Grandmaster Path';
+    } else {
+      document.title = 'Grandmaster Path — Learn Chess from 0 to Grandmaster';
+    }
+  }, [activeView, activeLesson]);
 
   // Persist to localStorage & sync visual theme attributes
   useEffect(() => {
@@ -85,6 +137,15 @@ export const App: React.FC = () => {
         completedLessonIds: [...prev.completedLessonIds, lessonId],
       };
     });
+  };
+
+  const handleResetProgress = () => {
+    setProgress((prev) => ({
+      ...prev,
+      completedLessonIds: [],
+      watchedLessonIds: [],
+      streak: 0,
+    }));
   };
 
   const handleChangeBoardTheme = (theme: BoardTheme) => {
@@ -126,11 +187,13 @@ export const App: React.FC = () => {
             progressPct={progressPct}
             onSelectLesson={handleSelectLesson}
             onOpenSimulator={() => setActiveView('simulator')}
+            onResetProgress={handleResetProgress}
           />
         )}
 
         {activeView === 'studio' && (
           <LessonStudio
+            key={activeLesson.id}
             lesson={activeLesson}
             completedLessonIds={progress.completedLessonIds}
             onSelectLesson={handleSelectLesson}
@@ -144,7 +207,7 @@ export const App: React.FC = () => {
       <footer className="site-footer">
         <div className="footer-inner">
           <span>
-            <strong>Grandmaster Path</strong> — Free 0-to-2600+ Interactive Chess Academy
+            <strong>Grandmaster Path</strong> — Open-Source 0-to-2600+ Chess Academy
           </span>
           <span>
             36 validated lessons · Keyboard shortcuts: ← / → step moves, F flip board
